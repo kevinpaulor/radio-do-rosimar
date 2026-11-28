@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var P = window.RadioParser;
-  var VERSAO = 26, VERSAO_DATA = '28/11/2026 09:44'; // atualizado a cada publicação
+  var VERSAO = 27, VERSAO_DATA = '28/11/2026 19:02'; // atualizado a cada publicação
   var $ = function (id) { return document.getElementById(id); };
   var LS = {
     get: function (k, padrao) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : padrao; } catch (e) { return padrao; } },
@@ -1160,6 +1160,84 @@
     if (erro) { $('erroConfig').textContent = '⚠ ' + erro; return; }
     location.replace(location.pathname);
   });
+
+  // ---------- Ver registros (visão geral) ----------
+  var filtroReg = 'mes';
+  function isoHoje(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function maisDiasIso(n) { var d = new Date(); d.setDate(d.getDate() + n); return isoHoje(d); }
+  async function abrirRegistros() {
+    cancelarTudo();
+    mostrar('registros');
+    desenharRegistros();
+    try {
+      var r = await Promise.race([
+        fetch(cfg.url + '?acao=registros&chave=' + encodeURIComponent(cfg.chave)).then(function (x) { return x.json(); }),
+        new Promise(function (_, nao) { setTimeout(function () { nao(new Error('tempo')); }, 15000); })
+      ]);
+      if (r.ok) { LS.set('radio_registros', { quando: Date.now(), lista: r.registros || [] }); desenharRegistros(); }
+      else if (r.erro === 'chave') chaveRevogada();
+    } catch (e) { desenharRegistros(true); }
+  }
+  function desenharRegistros(semRede) {
+    var cache = LS.get('radio_registros', null);
+    var lista = (cache && cache.lista ? cache.lista : []).slice();
+    // registros ainda na fila do celular também aparecem
+    filaMem.forEach(function (f) {
+      lista.push({ data: f.dataServico || f.gravadoEm || isoHoje(), cliente: f.cliente || '(preenche quando tiver sinal)', valor: Number(f.valor) || 0,
+        tipo: f.tipo || '', situacao: f.situacao || '', hora: f.hora || '', naFila: true });
+    });
+    var hoje = isoHoje(), sete = maisDiasIso(-6), mes = hoje.slice(0, 7);
+    var soma = function (arr) { return arr.reduce(function (t, r) { return t + (r.valor || 0); }, 0); };
+    var feitos = lista.filter(function (r) { return r.situacao !== 'A fazer' && r.data <= hoje; });
+    var grupos = {
+      hoje: feitos.filter(function (r) { return r.data === hoje; }),
+      semana: feitos.filter(function (r) { return r.data >= sete; }),
+      mes: feitos.filter(function (r) { return r.data.slice(0, 7) === mes; }),
+      proximos: lista.filter(function (r) { return r.situacao === 'A fazer' && r.data >= hoje; })
+    };
+    var receber = lista.filter(function (r) { return r.situacao === 'A receber'; });
+    var c = $('cartoesReg'); c.innerHTML = '';
+    [['hoje', 'Hoje'], ['semana', '7 dias'], ['mes', 'Este mês'], ['proximos', 'Agendados']].forEach(function (k) {
+      var b = document.createElement('button');
+      b.className = 'cartao-reg' + (filtroReg === k[0] ? ' marcado' : '');
+      var g = grupos[k[0]];
+      b.innerHTML = '<span></span><b></b><small></small>';
+      b.children[0].textContent = k[1];
+      b.children[1].textContent = P.valorTela(soma(g));
+      b.children[2].textContent = g.length + (g.length === 1 ? ' serviço' : ' serviços');
+      b.addEventListener('click', function () { filtroReg = k[0]; desenharRegistros(semRede); });
+      c.appendChild(b);
+    });
+    $('receberReg').textContent = receber.length ? '💰 A receber: ' + P.valorTela(soma(receber)) + ' (' + receber.length + ')' : '';
+    var itens = grupos[filtroReg].slice().sort(function (a, b) {
+      var x = a.data + (a.hora || ''), y = b.data + (b.hora || '');
+      return filtroReg === 'proximos' ? (x < y ? -1 : 1) : (x < y ? 1 : -1);
+    });
+    var box = $('listaReg'); box.innerHTML = '';
+    if (!itens.length) { var vazio = document.createElement('p'); vazio.className = 'media'; vazio.textContent = 'Nada aqui.'; box.appendChild(vazio); }
+    var diaAtual = '';
+    itens.forEach(function (r) {
+      if (r.data !== diaAtual) {
+        diaAtual = r.data;
+        var h = document.createElement('div'); h.className = 'dia-reg';
+        h.textContent = r.data === hoje ? 'Hoje' : P.dataTela(r.data).slice(0, 5) + ' · ' + ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(r.data + 'T12:00').getDay()];
+        box.appendChild(h);
+      }
+      var l = document.createElement('div'); l.className = 'item-reg';
+      var esq = document.createElement('div');
+      var nome = document.createElement('b'); nome.textContent = (r.hora ? r.hora + ' · ' : '') + (r.cliente || 'sem cliente');
+      var sub = document.createElement('small'); sub.textContent = [r.tipo, r.situacao, r.naFila ? '⏳ aguardando envio' : ''].filter(Boolean).join(' · ');
+      esq.appendChild(nome); esq.appendChild(sub);
+      var val = document.createElement('span'); val.textContent = r.valor ? P.valorTela(r.valor) : '—';
+      l.appendChild(esq); l.appendChild(val);
+      box.appendChild(l);
+    });
+    var quando = cache && cache.quando ? new Date(cache.quando) : null;
+    $('infoReg').textContent = semRede ? '⚠ Sem internet. Mostrando os dados de ' + (quando ? quando.toLocaleString('pt-BR').slice(0, 16) : 'antes') + '.'
+      : quando ? 'Atualizado às ' + quando.toLocaleTimeString('pt-BR').slice(0, 5) : 'Carregando…';
+  }
+  $('btnRegistros').addEventListener('click', abrirRegistros);
+  $('btnFecharReg').addEventListener('click', function () { mostrar('inicio'); });
 
   // ---------- Versão no rodapé (e aviso se já existe uma mais nova) ----------
   function mostrarVersao(nova) {

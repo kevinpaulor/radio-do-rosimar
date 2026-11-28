@@ -101,6 +101,7 @@ function doGet(e) {
   if (p.acao === 'ouvir') return radioPaginaAudio_(String(p.f || ''), String(p.t || ''));
   if (!radioChaveOk_(p.chave)) return radioResposta_({ ok: false, erro: 'chave' });
   if (p.acao === 'clientes') return radioResposta_({ ok: true, clientes: radioClientes_() });
+  if (p.acao === 'registros') return radioResposta_({ ok: true, registros: radioRegistros_(), agora: new Date().toISOString() });
   return radioResposta_({ ok: true, aba: RADIO.ABA });
 }
 
@@ -125,6 +126,20 @@ function radioClientes_() {
     });
   }
   return lista;
+}
+
+/** Últimos registros para a tela "Ver registros" do app (sem os Descartados). */
+function radioRegistros_() {
+  var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(RADIO.ABA);
+  if (!aba || aba.getLastRow() < 2) return [];
+  var n = Math.min(400, aba.getLastRow() - 1), ini = aba.getLastRow() - n + 1;
+  var v = aba.getRange(ini, 1, n, 13).getValues();
+  var fmt = function (d) { return d instanceof Date ? Utilities.formatDate(d, RADIO.FUSO, 'yyyy-MM-dd') : ''; };
+  return v.filter(function (l) { return l[10] && String(l[8]) !== 'Descartado'; }).map(function (l) {
+    return { registrado: fmt(l[0]), data: fmt(l[1]) || fmt(l[0]), cliente: String(l[2] || ''), valor: Number(l[3]) || 0,
+      tipo: String(l[4] || ''), situacao: String(l[5] || ''), status: String(l[8] || ''), id: String(l[10]),
+      hora: String(l[12] || ''), audio: !!String(l[11] || '') };
+  });
 }
 
 /** POST (corpo em texto JSON): { chave, registros: [ {...}, ... ] } */
