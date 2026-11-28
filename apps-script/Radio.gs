@@ -504,6 +504,8 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('📡 Rádio')
     .addItem('▶ Ouvir a linha selecionada', 'ouvirLinhaSelecionada')
     .addSeparator()
+    .addItem('🗓 Ativar: apagar linha apaga da agenda', 'ativarSincroniaAgenda')
+    .addItem('🗓 Conferir agenda agora', 'conferirAgendaAgora')
     .addItem('Mostrar links de configuração', 'configurarRadio')
     .addToUi();
 }
@@ -537,6 +539,68 @@ function ouvirLinhaSelecionada() {
     }
   }
   ui.showModelessDialog(HtmlService.createHtmlOutput(html).setWidth(420).setHeight(190), '▶ Áudio · ' + (id || 'linha ' + linha));
+}
+
+// ---------- Apagar a linha (ou marcar "Descartado") tira o evento da agenda ----------
+
+/** Rode uma vez (menu 📡 Rádio): cria o gatilho que confere a agenda a cada mudança na planilha. */
+function ativarSincroniaAgenda() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'aoMudarPlanilha') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('aoMudarPlanilha').forSpreadsheet(ss).onChange().create();
+  var r = radioSincronizarAgenda_();
+  try { ss.toast('Pronto: apagar uma linha (ou marcar Descartado) tira o evento da agenda. ' + r.msg, '📡 Rádio', 8); } catch (e) { Logger.log(r.msg); }
+}
+
+function conferirAgendaAgora() {
+  var r = radioSincronizarAgenda_();
+  try { SpreadsheetApp.getActiveSpreadsheet().toast(r.msg, '📡 Rádio', 8); } catch (e) { Logger.log(r.msg); }
+}
+
+/** Gatilho "ao mudar": só confere quando linhas somem ou algo é editado. */
+function aoMudarPlanilha(e) {
+  var tipo = e && e.changeType;
+  if (tipo && ['REMOVE_ROW', 'EDIT', 'REMOVE_GRID', 'OTHER'].indexOf(tipo) < 0) return;
+  radioSincronizarAgenda_();
+}
+
+/** Apaga da agenda "Serviços do Rosimar" os eventos cujo ID não está mais na planilha (ou está como Descartado). */
+function radioSincronizarAgenda_() {
+  var trava = LockService.getScriptLock();
+  if (!trava.tryLock(5000)) return { apagados: 0, msg: 'Ocupado; tento na próxima mudança.' };
+  try {
+    var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(RADIO.ABA);
+    if (!aba || aba.getLastRow() < 2) return { apagados: 0, msg: 'Aba vazia: não mexi na agenda.' };
+    var dados = aba.getRange(2, 1, aba.getLastRow() - 1, 14).getValues();
+    var vivos = {}, linhaDoId = {}, total = 0;
+    dados.forEach(function (l, i) {
+      var id = String(l[10] || '').trim();
+      if (!id) return;
+      total++;
+      linhaDoId[id] = i + 2;
+      if (String(l[8]) !== 'Descartado') vivos[id] = true;
+    });
+    if (!total) return { apagados: 0, msg: 'Nenhum ID na planilha: não mexi na agenda.' };
+    var cal = radioAgenda_();
+    var agora = new Date();
+    var eventos = cal.getEvents(new Date(agora.getTime() - 400 * 864e5), new Date(agora.getTime() + 400 * 864e5));
+    var apagar = [];
+    eventos.forEach(function (ev) {
+      var m = /(?:^|\n)ID: (\S+)/.exec(ev.getDescription() || '');
+      if (m && !vivos[m[1]]) apagar.push({ ev: ev, id: m[1] });
+    });
+    if (apagar.length > 20) {
+      return { apagados: 0, msg: '⚠ ' + apagar.length + ' eventos sumiriam de uma vez. Por segurança não apaguei nada. Se foi de propósito, apague na agenda.' };
+    }
+    apagar.forEach(function (a) {
+      a.ev.deleteEvent();
+      var linha = linhaDoId[a.id]; // marcado como Descartado: limpa o link da coluna Agenda
+      if (linha) aba.getRange(linha, 14).setRichTextValue(SpreadsheetApp.newRichTextValue().setText('apagado').build());
+    });
+    return { apagados: apagar.length, msg: apagar.length ? apagar.length + ' evento(s) apagado(s) da agenda.' : 'Agenda conferida: nada para apagar.' };
+  } finally {
+    trava.releaseLock();
+  }
 }
 
 function radioHtml_(t) { return String(t || '').replace(/[<>&"]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]; }); }
