@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var P = window.RadioParser;
-  var VERSAO = 27, VERSAO_DATA = '28/11/2026 19:02'; // atualizado a cada publicação
+  var VERSAO = 28, VERSAO_DATA = '28/11/2026 21:14'; // atualizado a cada publicação
   var $ = function (id) { return document.getElementById(id); };
   var LS = {
     get: function (k, padrao) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : padrao; } catch (e) { return padrao; } },
@@ -146,20 +146,60 @@
       if (!ctxBip) ctxBip = new Ctx();
       if (ctxBip.state === 'suspended') ctxBip.resume();
       var t = ctxBip.currentTime;
-      // início: dois toques subindo; fim: um toque descendo. Onda quadrada suave = mais alto no alto-falante do celular.
-      var notas = tipo === 'inicio' ? [[880, 0], [1320, 0.13]] : [[700, 0], [440, 0.12]];
-      notas.forEach(function (n) {
+      // Parecido com o do WhatsApp: um "blip" curto e redondo que sobe ao começar e desce ao terminar.
+      var de = tipo === 'inicio' ? 520 : 1050, ate = tipo === 'inicio' ? 1150 : 480, dur = 0.11;
+      [['sine', 1], ['triangle', 0.35]].forEach(function (camada) {
         var o = ctxBip.createOscillator(), g = ctxBip.createGain();
-        o.type = 'square';
-        o.frequency.setValueAtTime(n[0], t + n[1]);
-        g.gain.setValueAtTime(0.0001, t + n[1]);
-        g.gain.exponentialRampToValueAtTime(0.6, t + n[1] + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + n[1] + 0.12);
+        o.type = camada[0];
+        o.frequency.setValueAtTime(de, t);
+        o.frequency.exponentialRampToValueAtTime(ate, t + dur);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(camada[1], t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.04);
         o.connect(g); g.connect(ctxBip.destination);
-        o.start(t + n[1]); o.stop(t + n[1] + 0.13);
+        o.start(t); o.stop(t + dur + 0.05);
       });
     } catch (e) { /* sem som: segue */ }
-    return new Promise(function (r) { setTimeout(r, tipo === 'inicio' ? 280 : 0); });
+    return new Promise(function (r) { setTimeout(r, tipo === 'inicio' ? 200 : 0); });
+  }
+
+  // ---------- Ondas de voz (como no WhatsApp) ----------
+  var onda = { niveis: [], gravando: false, ultimoReal: 0, falandoAte: 0, rodando: false };
+  function ondaNivel(rms) { // nível real do microfone (modos com gravação)
+    onda.ultimoReal = Date.now();
+    onda.niveis.push(Math.min(1, Math.sqrt(rms) * 2.6));
+  }
+  function ondaFalando() { onda.falandoAte = Date.now() + 450; } // modo voz: o reconhecimento avisa que está ouvindo fala
+  function estadoMic(gravando) {
+    onda.gravando = gravando;
+    var b = $('btnMic'); if (b) b.classList.toggle('parado', !gravando);
+    var d = $('dicaMic'); if (d) d.textContent = gravando ? 'Toque no microfone quando terminar' : '';
+    if (gravando) { onda.niveis = []; if (!onda.rodando) { onda.rodando = true; requestAnimationFrame(desenharOnda); } }
+  }
+  var ultimoQuadro = 0;
+  function desenharOnda(agora) {
+    var c = $('ondas');
+    if (!c || tela !== 'ouvindo') { onda.rodando = false; return; }
+    requestAnimationFrame(desenharOnda);
+    if (agora - ultimoQuadro < 70) return;
+    ultimoQuadro = agora;
+    var N = 46;
+    if (onda.gravando && Date.now() - onda.ultimoReal > 300) { // sem nível real: anima pelo que o reconhecimento ouviu
+      onda.niveis.push(Date.now() < onda.falandoAte ? 0.25 + Math.random() * 0.6 : 0.04 + Math.random() * 0.04);
+    } else if (!onda.gravando) onda.niveis.push(0);
+    while (onda.niveis.length > N) onda.niveis.shift();
+    var g = c.getContext('2d'), W = c.width, H = c.height, passo = W / N, larg = passo * 0.55;
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = onda.gravando ? '#dc2626' : '#cbd5e1';
+    for (var i = 0; i < N; i++) {
+      var v = onda.niveis[onda.niveis.length - N + i];
+      if (v === undefined) v = 0;
+      var h = Math.max(6, v * H);
+      var x = i * passo + (passo - larg) / 2, y = (H - h) / 2;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x, y, larg, h, larg / 2); else g.rect(x, y, larg, h);
+      g.fill();
+    }
   }
 
   // ---------- Voz: ouvir ----------
@@ -236,7 +276,7 @@
       rec.maxAlternatives = 1;
       var final = '', parcial = '', acabou = false;
       var limite = setTimeout(function () { try { rec.stop(); } catch (e) { /* nada */ } }, opcoes.limite || 20000);
-      var fim = function (t) { if (acabou) return; acabou = true; clearTimeout(limite); mostrarCaixa(false); digitando = null; bip('fim'); resolve(t); };
+      var fim = function (t) { if (acabou) return; acabou = true; clearTimeout(limite); mostrarCaixa(false); digitando = null; estadoMic(false); bip('fim'); resolve(t); };
       if (m === 'ambos') {
         // pode falar ou digitar: o que vier primeiro vale
         digitando = { resolve: function (t) {
@@ -246,7 +286,9 @@
         } };
         mostrarCaixa(true);
       }
+      rec.onspeechstart = ondaFalando;
       rec.onresult = function (ev) {
+        ondaFalando();
         parcial = '';
         for (var i = ev.resultIndex; i < ev.results.length; i++) {
           var txt = ev.results[i][0].transcript;
@@ -269,12 +311,14 @@
         if (acabou) return;
         var foi = false;
         if (trilha) { try { rec.start(trilha); foi = true; grav.compartilhado = true; } catch (e) { /* Chrome antigo: não aceita */ } }
-        if (!foi) { try { rec.start(); } catch (e) { clearTimeout(limite); reject(e); } }
+        if (!foi) { try { rec.start(); } catch (e) { clearTimeout(limite); reject(e); return; } }
+        estadoMic(true);
       });
     });
   }
   function pararDeOuvir() {
     if (digitando) return entregarDigitado($('campoResposta').value);
+    if (ia && ia.parar) { ia.parar(); return; }
     if (recAtual) { try { recAtual.stop(); } catch (e) { /* nada */ } }
   }
   // ---------- Gravação do áudio (para o Kevin conferir depois) ----------
@@ -483,20 +527,23 @@
     var SILENCIO = op.silencio || 1300, MAXIMO = op.maximo || 20000;
     return new Promise(function (resolve) {
       if (!ia) return resolve(null);
-      var proc = ia.ctx.createScriptProcessor(4096, 1, 1);
+      var proc = ia.ctx.createScriptProcessor(2048, 1, 1);
       var pedacos = [], inicio = Date.now(), falou = false, ultimoSom = 0, ruido = null, amostrasRuido = [];
       var acabou = false;
       var fim = function () {
         if (acabou) return; acabou = true;
+        estadoMic(false);
         try { ia.fonte.disconnect(proc); proc.disconnect(); } catch (e) { /* nada */ }
-        resolve({ pedacos: pedacos, taxa: ia ? ia.taxa : 48000, falou: falou });
+        resolve({ pedacos: pedacos, taxa: ia ? ia.taxa : 48000, falou: falou || (manual && Date.now() - inicio > 1200) });
       };
-      ia.parar = fim;
+      var manual = false;
+      ia.parar = function () { manual = true; fim(); };
       proc.onaudioprocess = function (ev) {
         var d = ev.inputBuffer.getChannelData(0);
         pedacos.push(new Float32Array(d));
         var soma = 0; for (var i = 0; i < d.length; i++) soma += d[i] * d[i];
         var rms = Math.sqrt(soma / d.length), agora = Date.now();
+        ondaNivel(rms);
         if (agora - inicio < 300) amostrasRuido.push(rms);
         else if (ruido === null) ruido = amostrasRuido.length ? Math.min.apply(null, amostrasRuido) : 0.005; // o mais baixo = fundo
         // limite de "voz": acima do fundo, mas nunca alto demais (se ele já começou a falar logo no bip)
@@ -507,6 +554,7 @@
         else if (agora - inicio > MAXIMO) fim();
       };
       ia.fonte.connect(proc); proc.connect(ia.ctx.destination);
+      estadoMic(true);
     });
   }
   /** Junta pedaços, reduz para 16 kHz e devolve os bytes de um WAV mono 16 bits. */
@@ -691,7 +739,8 @@
       $('tituloOuvindo').textContent = 'Fale tudo: cliente, serviço, dia e valor';
       $('parcial').textContent = '';
       $('progresso').innerHTML = '';
-      await falar(opcoes.offline ? 'Sem internet. Fala tudo de uma vez.' : 'Pode falar.');
+      estadoMic(false);
+      if (opcoes.offline) await falar('Sem internet. Fala tudo de uma vez.');
       if (meu !== fluxo) return fecharMicrofoneIA();
       await bip('inicio');
       var clipe = await gravarClipe({ silencio: 1800, maximo: 40000 });
@@ -1033,7 +1082,8 @@
 
   // ---------- Botões ----------
   $('btnFalar').addEventListener('click', function () { cancelarTudo(); registrar(); });
-  $('btnParar').addEventListener('click', pararDeOuvir);
+  $('btnMic').addEventListener('click', function () { if (onda.gravando) pararDeOuvir(); });
+  $('btnCancelar').addEventListener('click', function () { cancelarTudo(); mostrar('inicio'); });
   $('btnSim').addEventListener('click', salvar);
   $('btnNao').addEventListener('click', falarDeNovo);
   $('btnOutro').addEventListener('click', function () { cancelarTudo(); registrar(); });
@@ -1119,7 +1169,8 @@
   // ---------- Abrir já ouvindo ----------
   var ultimaAuto = 0;
   async function talvezComecarSozinho() {
-    if (!cfg || tela !== 'inicio' || Date.now() - ultimaAuto < 4000) return;
+    return; // desligado: o app abre e espera tocar no microfone
+    if (!cfg || tela !== 'inicio' || Date.now() - ultimaAuto < 4000) return; // eslint-disable-line no-unreachable
     var permitido = false;
     try {
       var st = await navigator.permissions.query({ name: 'microphone' });

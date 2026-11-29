@@ -2,6 +2,7 @@
 
 Cada linha é uma publicação. O código completo de qualquer uma fica em https://github.com/kevinpaulor/radio-do-rosimar/commits/main (botão <> abre o projeto como estava naquele momento).
 
+- **28/11/2026 21:14 · versão 28** — App abre parado e espera tocar no microfone (não fala sozinho); microfone vira o botão de terminar, com ondas de voz e som de início/fim parecidos com o WhatsApp; botão PRONTO removido, "✖ Cancelar" no lugar
 - **28/11/2026 19:02 · versão 27** — Botão "📋 Ver registros": totais de hoje, 7 dias, mês, agendados e a receber, com a lista por dia (funciona sem internet com os últimos dados)
 - **28/11/2026 09:44 · versão 26** — "Uma frase + IA" é o modo padrão (para quem ainda não escolheu outro nas configurações)
 - **28/11/2026 08:15 · versão 25** — Modo "Uma frase + IA" (fala tudo de uma vez, a IA separa os campos, pergunta só o que faltou); sem internet qualquer modo de voz grava e o script preenche depois; app abre sem internet; fila no IndexedDB
