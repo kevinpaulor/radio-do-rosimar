@@ -5,7 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Rádio do Rosimar</title>
 <meta name="theme-color" content="#14532d">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" id="manifesto" href="manifest.webmanifest">
+<script>
+  // Endereço com ?falar=1 = o atalho "Gravar" (botão lateral): instala como outro app, com ícone vermelho, que já abre gravando.
+  if (/[?&]falar=1/.test(location.search)) {
+    document.getElementById('manifesto').href = 'manifest-gravar.webmanifest';
+    document.querySelector('meta[name=theme-color]').content = '#991b1b';
+  }
+</script>
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
@@ -220,7 +227,7 @@
   <div class="credito">Criado por Kevin Paulo · @Arkev.arq</div>
 </footer>
 
-<script src="parser.js?v=28"></script>
-<script src="app.js?v=28"></script>
+<script src="parser.js?v=29"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>

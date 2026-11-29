@@ -2,7 +2,7 @@
 // Página e versao.json: busca na rede primeiro (para pegar atualização) e usa o guardado se estiver sem sinal.
 // Scripts, ícones e manifesto (têm ?v=N): usa o guardado; a versão nova vem com outro ?v=.
 var CACHE = 'radio-app';
-var BASICOS = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+var BASICOS = ['./', 'index.html', 'manifest.webmanifest', 'manifest-gravar.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-gravar-192.png', 'icon-gravar-512.png'];
 
 self.addEventListener('install', function (e) {
   self.skipWaiting();

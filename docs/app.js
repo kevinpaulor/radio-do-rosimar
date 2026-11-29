@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var P = window.RadioParser;
-  var VERSAO = 28, VERSAO_DATA = '28/11/2026 21:14'; // atualizado a cada publicação
+  var VERSAO = 29, VERSAO_DATA = '28/11/2026 21:25'; // atualizado a cada publicação
   var $ = function (id) { return document.getElementById(id); };
   var LS = {
     get: function (k, padrao) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : padrao; } catch (e) { return padrao; } },
@@ -1162,15 +1162,16 @@
     navigator.serviceWorker.register('sw.js').catch(function () { /* nada */ });
     // guarda os arquivos desta versão para o app abrir sem internet
     if (window.caches) caches.open('radio-app').then(function (c) {
-      return c.addAll(['./', 'index.html', 'parser.js?v=' + VERSAO, 'app.js?v=' + VERSAO, 'versao.json', 'manifest.webmanifest', 'icon-192.png']);
+      return c.addAll(['./', 'index.html', 'parser.js?v=' + VERSAO, 'app.js?v=' + VERSAO, 'versao.json', 'manifest.webmanifest', 'manifest-gravar.webmanifest', 'icon-192.png', 'icon-gravar-192.png']);
     }).catch(function () { /* sem espaço ou sem rede: tenta na próxima */ });
   }
 
   // ---------- Abrir já ouvindo ----------
   var ultimaAuto = 0;
+  var ATALHO = /[?&]falar=1/.test(location.search);
   async function talvezComecarSozinho() {
-    return; // desligado: o app abre e espera tocar no microfone
-    if (!cfg || tela !== 'inicio' || Date.now() - ultimaAuto < 4000) return; // eslint-disable-line no-unreachable
+    // Só o atalho "Gravar" (endereço com ?falar=1, usado no botão lateral) começa sozinho; o ícone normal espera o toque.
+    if (!ATALHO || !cfg || tela !== 'inicio' || Date.now() - ultimaAuto < 4000) return;
     var permitido = false;
     try {
       var st = await navigator.permissions.query({ name: 'microphone' });
