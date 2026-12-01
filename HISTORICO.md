@@ -2,6 +2,7 @@
 
 Cada linha é uma publicação. O código completo de qualquer uma fica em https://github.com/kevinpaulor/radio-do-rosimar/commits/main (botão <> abre o projeto como estava naquele momento).
 
+- **30/11/2026 23:20 · versão 30** — Botão "⌨ Preencher digitando": formulário parte por parte (cliente com sugestões da Base, serviço em botões ou Outro, dia/hora, valor e pagamento, endereço só para cliente novo), resumo no fim com Corrigir/Confirmar
 - **28/11/2026 21:25 · versão 29** — Atalho "Gravar" (ícone vermelho, endereço ?falar=1) para o botão lateral: abre já gravando; o ícone normal continua esperando o toque no microfone
 - **28/11/2026 21:14 · versão 28** — App abre parado e espera tocar no microfone (não fala sozinho); microfone vira o botão de terminar, com ondas de voz e som de início/fim parecidos com o WhatsApp; botão PRONTO removido, "✖ Cancelar" no lugar
 - **28/11/2026 19:02 · versão 27** — Botão "📋 Ver registros": totais de hoje, 7 dias, mês, agendados e a receber, com a lista por dia (funciona sem internet com os últimos dados)

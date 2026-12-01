@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var P = window.RadioParser;
-  var VERSAO = 29, VERSAO_DATA = '28/11/2026 21:25'; // atualizado a cada publicação
+  var VERSAO = 30, VERSAO_DATA = '30/11/2026 23:20'; // atualizado a cada publicação
   var $ = function (id) { return document.getElementById(id); };
   var LS = {
     get: function (k, padrao) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : padrao; } catch (e) { return padrao; } },
@@ -883,7 +883,183 @@
     return div;
   }
 
+
+  // ---------- Formulário digitado (parte por parte, resumo no fim) ----------
+  var form = null; // { r, passos, i }
+  function abrirFormulario() {
+    cancelarTudo();
+    var hoje = P.entender('', {}).dataServico;
+    var r = registroVazio(hoje);
+    r.viaForm = true; r.diaOk = true;
+    form = { r: r, hoje: hoje, i: 0 };
+    passosForm();
+    desenharForm();
+    mostrar('form');
+  }
+  function passosForm() {
+    var aj = ajustes(), r = form.r;
+    form.passos = aj.ordem.filter(function (c) {
+      if (c !== 'endereco') return true;
+      if (aj.endereco === 'nunca') return false;
+      if (aj.endereco === 'novo') return !r.cliente || !r.clienteBase;
+      return true;
+    });
+  }
+  function el(tag, props, filhos) {
+    var e = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) { if (k === 'texto') e.textContent = props[k]; else e.setAttribute(k, props[k]); });
+    (filhos || []).forEach(function (f) { e.appendChild(f); });
+    return e;
+  }
+  function chips(opcoes, atual, aoEscolher) {
+    var box = el('div', { 'class': 'chips' });
+    opcoes.forEach(function (o) {
+      var b = el('button', { 'class': 'chip' + (o.v === atual ? ' marcado' : ''), type: 'button', texto: o.t });
+      b.addEventListener('click', function () {
+        Array.prototype.forEach.call(box.children, function (x) { x.classList.remove('marcado'); });
+        b.classList.add('marcado'); aoEscolher(o.v);
+      });
+      box.appendChild(b);
+    });
+    return box;
+  }
+  function desenharForm() {
+    var r = form.r, campo = form.passos[form.i], corpo = $('corpoForm');
+    corpo.innerHTML = ''; $('avisoForm').textContent = '';
+    $('passoForm').textContent = 'Parte ' + (form.i + 1) + ' de ' + form.passos.length;
+    $('barraForm').firstChild.style.width = Math.round(form.i / form.passos.length * 100) + '%';
+    $('btnFormVoltar').textContent = form.i === 0 ? '✖ SAIR' : '◀ VOLTAR';
+    $('btnFormProximo').textContent = form.i === form.passos.length - 1 ? 'VER RESUMO ▶' : 'PRÓXIMO ▶';
+    var foco = null;
+    if (campo === 'cliente') {
+      $('perguntaForm').textContent = 'Qual o cliente?';
+      var inp = el('input', { type: 'text', id: 'fCliente', autocomplete: 'off', placeholder: 'Digite o nome' });
+      inp.value = r.cliente;
+      var lista = el('div', { 'class': 'chips', style: 'flex-direction:column' });
+      var sugerir = function () {
+        lista.innerHTML = '';
+        var q = P.normalizar(inp.value);
+        if (q.length < 2) return;
+        var base = LS.get('radio_clientes', []);
+        base.filter(function (c) {
+          return (P.normalizar(c.nome + ' ' + (c.apelidos || '') + ' ' + (c.bairro || ''))).indexOf(q) >= 0;
+        }).slice(0, 6).forEach(function (c) {
+          var b = el('button', { 'class': 'sugestao', type: 'button' }, [document.createTextNode(c.nome)]);
+          if (c.bairro) b.appendChild(el('small', { texto: c.bairro }));
+          b.addEventListener('click', function () { inp.value = c.nome; lista.innerHTML = ''; });
+          lista.appendChild(b);
+        });
+      };
+      inp.addEventListener('input', sugerir);
+      corpo.appendChild(inp); corpo.appendChild(lista);
+      sugerir(); foco = inp;
+    } else if (campo === 'servico') {
+      $('perguntaForm').textContent = 'Qual serviço?';
+      var outro = el('input', { type: 'text', id: 'fServicoOutro', placeholder: 'Outro: escreva aqui' });
+      var tipos = P.TIPOS.slice().sort(function (a, b) { return a === 'Dedetização' ? -1 : b === 'Dedetização' ? 1 : 0; });
+      var naLista = tipos.indexOf(r.tipo) >= 0;
+      if (r.tipo && !naLista) outro.value = r.tipo;
+      form.tipo = naLista ? r.tipo : '';
+      corpo.appendChild(chips(tipos.map(function (t) { return { t: t, v: t }; }), form.tipo, function (v) { form.tipo = v; outro.value = ''; }));
+      outro.addEventListener('input', function () {
+        if (outro.value) { form.tipo = ''; Array.prototype.forEach.call(corpo.querySelectorAll('.chip'), function (x) { x.classList.remove('marcado'); }); }
+      });
+      corpo.appendChild(outro);
+    } else if (campo === 'dia') {
+      $('perguntaForm').textContent = 'Que dia?';
+      var amanha = new Date(form.hoje + 'T12:00:00'); amanha.setDate(amanha.getDate() + 1);
+      var iso = function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+      var data = el('input', { type: 'date', id: 'fData' }); data.value = r.dataServico;
+      corpo.appendChild(chips([{ t: 'Hoje', v: form.hoje }, { t: 'Amanhã', v: iso(amanha) }], r.dataServico, function (v) { data.value = v; }));
+      corpo.appendChild(el('label', { texto: 'Ou escolha a data:' })); corpo.appendChild(data);
+      corpo.appendChild(el('label', { texto: 'Hora (se tiver):' }));
+      var hora = el('input', { type: 'time', id: 'fHora' }); hora.value = r.hora; corpo.appendChild(hora);
+    } else if (campo === 'valor') {
+      $('perguntaForm').textContent = 'Qual o valor?';
+      var val = el('input', { type: 'text', inputmode: 'decimal', id: 'fValor', placeholder: 'Ex.: 350' });
+      val.value = r.valor ? String(r.valor).replace('.', ',') : '';
+      corpo.appendChild(val);
+      form.pago = (r.situacao === 'Pago' || r.situacao === 'A receber') ? r.situacao : '';
+      if (r.dataServico <= form.hoje) corpo.appendChild(el('label', { texto: 'Pagamento (se souber):' }));
+      if (r.dataServico <= form.hoje) corpo.appendChild(chips([{ t: '💰 Já pagou', v: 'Pago' }, { t: '⏳ Vai pagar depois', v: 'A receber' }], form.pago, function (v) { form.pago = v; }));
+      foco = val;
+    } else if (campo === 'endereco') {
+      $('perguntaForm').textContent = 'Endereço?';
+      var end = el('textarea', { id: 'fEndereco', rows: '3', placeholder: 'Rua, número, bairro (pode deixar em branco)' });
+      end.value = r.endereco; corpo.appendChild(end);
+      if (r.cliente && !r.clienteBase) corpo.appendChild(el('label', { texto: 'Cliente novo: o endereço ajuda o Kevin a cadastrar.' }));
+    }
+    if (foco) setTimeout(function () { try { foco.focus(); } catch (e) { /* nada */ } }, 50);
+  }
+  function guardarPassoForm() {
+    var r = form.r, campo = form.passos[form.i];
+    if (campo === 'cliente') {
+      var nome = $('fCliente').value.trim().replace(/\s+/g, ' ');
+      if (!nome) { $('avisoForm').textContent = 'Digite o nome do cliente.'; return false; }
+      var base = LS.get('radio_clientes', []);
+      var igual = base.filter(function (c) { return P.normalizar(c.nome) === P.normalizar(nome); })[0];
+      r.cliente = igual ? igual.nome : nome; r.clienteBase = !!igual; r.clienteNota = igual ? 1 : 0;
+      passosForm(); // o endereço aparece ou some conforme o cliente seja novo
+    } else if (campo === 'servico') {
+      var outro = $('fServicoOutro').value.trim();
+      r.tipo = outro || form.tipo || '';
+      if (!r.tipo) { $('avisoForm').textContent = 'Escolha o serviço (ou escreva em "Outro").'; return false; }
+    } else if (campo === 'dia') {
+      var d = $('fData').value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { $('avisoForm').textContent = 'Escolha o dia.'; return false; }
+      r.dataServico = d; r.hora = $('fHora').value || '';
+    } else if (campo === 'valor') {
+      var t = $('fValor').value.replace(/r\$|\s/gi, '');
+      if (t) {
+        if (/,/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+        else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+        var v = Number(t);
+        if (!isFinite(v) || v <= 0) { $('avisoForm').textContent = 'Valor inválido. Use só números, ex.: 350 ou 350,50'; return false; }
+        r.valor = Math.round(v * 100) / 100;
+      } else r.valor = null;
+      r.situacao = form.pago || '';
+    } else if (campo === 'endereco') {
+      r.endereco = $('fEndereco').value.trim();
+    }
+    return true;
+  }
+  function proximoForm() {
+    if (!guardarPassoForm()) return;
+    if (form.i < form.passos.length - 1) { form.i++; desenharForm(); return; }
+    var r = form.r;
+    if (r.dataServico > form.hoje || (r.hora && r.dataServico === form.hoje && r.hora > new Date().toTimeString().slice(0, 5))) r.situacao = 'A fazer'; // ainda vai acontecer: agenda com lembrete
+    if (!r.situacao && r.dataServico <= form.hoje) r.situacao = 'Realizado';
+    falas = []; audioAtual = null; algumDigitado = false;
+    atual = r;
+    resumoForm();
+  }
+  function voltarForm() {
+    if (form.i === 0) { form = null; mostrar('inicio'); return; }
+    guardarPassoForm(); // guarda o que já digitou, mesmo incompleto
+    form.i--; desenharForm();
+  }
+  function resumoForm() {
+    var r = atual, c = $('cartao');
+    c.innerHTML = '';
+    c.appendChild(linhaCartao('Cliente', r.cliente, r.clienteBase ? '' : 'cliente novo'));
+    c.appendChild(linhaCartao('Serviço', r.tipo));
+    c.appendChild(linhaCartao('Dia', P.dataTela(r.dataServico) + (r.hora ? ' às ' + r.hora : ''), r.situacao === 'A fazer' ? 'vai para a agenda' : ''));
+    c.appendChild(linhaCartao('Valor', r.valor ? P.valorTela(r.valor) : '— sem valor —'));
+    if (r.situacao) c.appendChild(linhaCartao('Situação', r.situacao));
+    if (r.endereco) c.appendChild(linhaCartao('Endereço', r.endereco));
+    $('tituloConfirmar').textContent = 'Resumo: está certo?';
+    $('btnNao').innerHTML = '✏ CORRIGIR';
+    $('btnSim').innerHTML = '✔ CONFIRMAR';
+    mostrar('confirmar');
+  }
+  function restaurarConfirmar() {
+    $('tituloConfirmar').textContent = 'Está certo?';
+    $('btnNao').innerHTML = '✖ FALAR<br>DE NOVO';
+    $('btnSim').innerHTML = '✔ SIM,<br>GRAVAR';
+  }
+
   async function confirmar(meu) {
+    restaurarConfirmar();
     var r = atual;
     var c = $('cartao');
     c.innerHTML = '';
@@ -941,7 +1117,7 @@
     if (!r.valor) alertas.push('Sem valor');
     if (!r.tipo) alertas.push('Sem tipo de serviço');
     if (r.falhaIA) alertas.push(r.falhaIA === 'sem-chave-gemini' ? 'IA sem chave: ouvir o áudio' : 'IA não transcreveu: ouvir o áudio');
-    var audio = audioAtual;
+    var audio = r.viaForm ? null : audioAtual;
     audioAtual = null;
     var audioB64 = '';
     var teste = algumDigitado;
@@ -956,7 +1132,7 @@
       var mudos = LS.get('radio_mudo_seguidos', 0) + 1;
       LS.set('radio_mudo_seguidos', mudos);
       if (mudos >= 2) LS.set('radio_sem_audio', true); // este celular não grava junto com o reconhecimento
-    } else if (ajustes().gravarJunto && LS.get('radio_sem_audio', false)) {
+    } else if (!r.viaForm && ajustes().gravarJunto && LS.get('radio_sem_audio', false)) {
       alertas.push('Sem áudio (este celular não grava junto)');
     }
     var reg = {
@@ -968,7 +1144,7 @@
       valor: r.valor || '',
       tipo: r.tipo || '',
       situacao: r.situacao || '',
-      texto: falas.join(' | '),
+      texto: r.viaForm ? '(formulário digitado)' : falas.join(' | '),
       quem: cfg.quem,
       alerta: alertas.join(' · ')
     };
@@ -1084,8 +1260,17 @@
   $('btnFalar').addEventListener('click', function () { cancelarTudo(); registrar(); });
   $('btnMic').addEventListener('click', function () { if (onda.gravando) pararDeOuvir(); });
   $('btnCancelar').addEventListener('click', function () { cancelarTudo(); mostrar('inicio'); });
-  $('btnSim').addEventListener('click', salvar);
-  $('btnNao').addEventListener('click', falarDeNovo);
+  $('btnSim').addEventListener('click', function () { form = null; salvar(); });
+  $('btnNao').addEventListener('click', function () {
+    if (form) { atual = null; form.i = 0; passosForm(); desenharForm(); mostrar('form'); return; }
+    falarDeNovo();
+  });
+  $('btnDigitar').addEventListener('click', abrirFormulario);
+  $('btnFormProximo').addEventListener('click', proximoForm);
+  $('btnFormVoltar').addEventListener('click', voltarForm);
+  $('corpoForm').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); proximoForm(); }
+  });
   $('btnOutro').addEventListener('click', function () { cancelarTudo(); registrar(); });
   $('btnVoltar').addEventListener('click', function () { cancelarTudo(); mostrar('inicio'); });
   $('btnResposta').addEventListener('click', function () { entregarDigitado($('campoResposta').value); });
